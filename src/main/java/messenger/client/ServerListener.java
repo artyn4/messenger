@@ -4,6 +4,8 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.function.BooleanSupplier;
 
+
+
 public class ServerListener implements Runnable {
     private final BufferedReader in;
     private final BooleanSupplier activeCheck;
@@ -13,6 +15,8 @@ public class ServerListener implements Runnable {
         this.activeCheck = activeCheck;
     }
 
+    
+
     @Override
     public void run() {
         try {
@@ -21,7 +25,8 @@ public class ServerListener implements Runnable {
                 System.out.println(line);
             }
         } catch (IOException ignored) {
-            // Connection closed
+
+            
         }
     }
 }
