@@ -52,4 +52,19 @@ public class Message {
     public void setReceiverId(Integer receiverId){
         this.receiverId = receiverId;
     }
+    public String getText() {
+        return text;
+    }
+
+    public void setText(String text) {
+        this.text = text;
+    }
+
+    public LocalDateTime getSentAt() {
+        return sentAt;
+    }
+
+    public void setSentAt(LocalDateTime sentAt) {
+        this.sentAt = sentAt;
+    }
 }

@@ -11,7 +11,7 @@ public class Database {
     private static final String DEFAULT_URL =
             "jdbc:mysql://localhost:3306/messenger?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
     private static final String DEFAULT_USER = "root";
-    private static final String DEFAULT_PASSWORD = " //// ";
+    private static final String DEFAULT_PASSWORD = "admin4444";
 
     private final String url;
     private final String user;
