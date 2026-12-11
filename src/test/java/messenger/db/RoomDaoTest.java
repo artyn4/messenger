@@ -1,43 +1,61 @@
 package messenger.db;
 
 import messenger.model.Room;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.Optional;
-import java.util.UUID;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+
+
+
 class RoomDaoTest {
-    private static RoomDao roomDao;
+    private RoomDao roomDao;
 
 
 
-    @BeforeAll
-    static void setup() {
-        Database db = new Database(
-                "jdbc:mysql://localhost:3306/messenger_test?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true",
-                System.getProperty("db.user", "root"),
-                System.getProperty("db.password", "admin4444")
-        );
 
+
+
+    @BeforeEach
+    void setUp() throws Exception {
+        Database db = UserDaoTest.testDb();
         roomDao = new RoomDao(db);
-
+        try (Connection conn = db.getConnection(); Statement st = conn.createStatement()) {
+            st.execute("DELETE FROM messages");
+            st.execute("DELETE FROM users");
+            st.execute("DELETE FROM rooms WHERE name <> 'general'");
+        }
     }
 
-    @Test
-    void generalRoomExistsAndCreateRoomWorks() {
-        assertTrue(roomDao.findByName("general").isPresent());
 
-        String name = "room_" + UUID.randomUUID().toString().substring(0, 6);
-        Room r1 = roomDao.createIfAbsent(name);
-        Room r2 = roomDao.createIfAbsent(name);
+
+
+
+
+
+    @Test
+    void generalExistsFindOrCreateAndFindAllSorted() throws Exception {
+        assertNotNull(roomDao.findByName("general"));
+
+
+
+
+
+        Room r1 = roomDao.findOrCreate("homework");
+        Room r2 = roomDao.findOrCreate("homework");
         assertEquals(r1.getId(), r2.getId());
 
 
 
-        Optional<Room> found = roomDao.findByName(name);
-        assertTrue(found.isPresent());
+
+
+        roomDao.findOrCreate("games");
+        List<Room> all = roomDao.findAll();
+        assertEquals(List.of("games", "general", "homework"), all.stream().map(Room::getName).toList());
     }
 }

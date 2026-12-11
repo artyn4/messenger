@@ -9,67 +9,52 @@ class CommandParserTest {
     private final CommandParser parser = new CommandParser();
 
 
-    @Test
-    void parsesPlainMessage() {
 
-        Command cmd = parser.parse("hello everyone");
-        assertInstanceOf(Command.Msg.class, cmd);
 
-        assertEquals("hello everyone", ((Command.Msg) cmd).text());
-    }
 
 
     @Test
-    void parsesRegisterAndLogin() {
+    void parsesCommandsWithUppercaseNameAndArgs() throws Exception {
+        Command reg = parser.parse("REGISTER luka 1234");
+        assertEquals("REGISTER", reg.getName());
+        assertEquals("luka", reg.getArg(0));
+        assertEquals("1234", reg.getArg(1));
 
-        Command reg = parser.parse("/register nini tbilisi123");
-        assertInstanceOf(Command.Register.class, reg);
-        assertEquals("nini", ((Command.Register) reg).username());
-        assertEquals("tbilisi123", ((Command.Register) reg).password());
+        Command log = parser.parse("login luka 1234");
+        assertEquals("LOGIN", log.getName());
+        assertEquals("luka", log.getArg(0));
 
+        Command msg = parser.parse("MSG hello everyone here");
+        assertEquals("MSG", msg.getName());
+        assertEquals("hello everyone here", msg.getArg(0));
 
-        Command log = parser.parse("/login nini tbilisi123");
-        assertInstanceOf(Command.Login.class, log);
-        assertEquals("nini", ((Command.Login) log).username());
-    }
+        Command w = parser.parse("W nino see you in games");
+        assertEquals("W", w.getName());
+        assertEquals("nino", w.getArg(0));
+        assertEquals("see you in games", w.getArg(1));
 
+        Command join = parser.parse("JOIN games");
+        assertEquals("JOIN", join.getName());
+        assertEquals("games", join.getArg(0));
 
-    @Test
-
-    void parsesJoinLeaveRoomsWhoPmHistoryQuit() {
-
-
-        assertEquals("java", ((Command.Join) parser.parse("/join java")).room());
-        assertNull(((Command.Leave) parser.parse("/leave")).room());
-
-        assertEquals("java", ((Command.Leave) parser.parse("/leave java")).room());
-        assertInstanceOf(Command.Rooms.class, parser.parse("/rooms"));
-
-
-        assertInstanceOf(Command.Who.class, parser.parse("/who"));
-
-
-        Command.Pm pm = (Command.Pm) parser.parse("/pm person1 hey there");
-        assertEquals("person1", pm.targetUser());
-
-        assertEquals("hey there", pm.text());
-
-        Command.History hist = (Command.History) parser.parse("/history general 10");
-
-        assertEquals("general", hist.target());
-
-        assertEquals(10, hist.limit());
-
-        assertInstanceOf(Command.Quit.class, parser.parse("/quit"));
+        assertEquals("HISTORY", parser.parse("HISTORY").getName());
+        assertEquals("USERS", parser.parse("USERS").getName());
+        assertEquals("ROOMS", parser.parse("ROOMS").getName());
+        assertEquals("QUIT", parser.parse("QUIT").getName());
     }
 
 
 
+
+
     @Test
-    void rejectsInvalidCommands() {
+    void rejectsEmptyUnknownAndWrongArgCounts() {
         assertThrows(InvalidCommandException.class, () -> parser.parse("   "));
-        assertThrows(InvalidCommandException.class, () -> parser.parse("/unknown"));
-        assertThrows(InvalidCommandException.class, () -> parser.parse("/pm person1"));
-        assertThrows(InvalidCommandException.class, () -> parser.parse("/history general 0"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("HELLO"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("REGISTER luka"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("REGISTER luka 1234 extra"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("LOGIN luka"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("W nino"));
+        assertThrows(InvalidCommandException.class, () -> parser.parse("JOIN"));
     }
 }

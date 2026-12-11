@@ -10,23 +10,23 @@ import java.util.List;
 
 
 public class MessageDao {
-
-    private final Database database;
-
-
-    public MessageDao(Database database) {
+    private static final String SELECT_WITH_SENDER =
+            "SELECT m.id, m.sender_id, u.username AS sender_name, m.room_id, m.receiver_id, m.text, m.sent_at " +
+                    "FROM messages m JOIN users u ON m.sender_id = u.id ";
 
 
-        this.database = database;
+
+    private final Database db;
+
+    public MessageDao(Database db) {
+        this.db = db;
     }
 
 
-    public Message saveRoomMessage(int senderId, int roomId, String text) {
 
+    public Message saveRoomMessage(int senderId, int roomId, String text) throws SQLException {
         String sql = "INSERT INTO messages (sender_id, room_id, receiver_id, text) VALUES (?, ?, NULL, ?)";
-        try (Connection conn = database.getConnection();
-
-
+        try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, senderId);
             ps.setInt(2, roomId);
@@ -35,121 +35,128 @@ public class MessageDao {
 
 
 
-            int id = 0;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
-                    id = keys.getInt(1);
+                    Message saved = findById(keys.getInt(1));
+                    if (saved != null) {
+                        return saved;
+                    }
                 }
-
             }
-
-            return new Message(id, senderId, roomId, null, text, null);
-
-
-        } catch (SQLException e) {
-            throw new RuntimeException("Error saving room message", e);
+            throw new SQLException("Failed to retrieve saved room message");
         }
     }
 
 
 
-    public Message savePrivateMessage(int senderId, int receiverId, String text) {
+    public Message savePrivateMessage(int senderId, int receiverId, String text) throws SQLException {
         String sql = "INSERT INTO messages (sender_id, room_id, receiver_id, text) VALUES (?, NULL, ?, ?)";
-        try (Connection conn = database.getConnection();
-
-
+        try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, senderId);
             ps.setInt(2, receiverId);
             ps.setString(3, text);
             ps.executeUpdate();
 
-            int id = 0;
+
 
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
-                    id = keys.getInt(1);
-
+                    Message saved = findById(keys.getInt(1));
+                    if (saved != null) {
+                        return saved;
+                    }
                 }
             }
-
-
-            return new Message(id, senderId, null, receiverId, text, null);
-
-        } catch (SQLException e) {
-            throw new RuntimeException("Error saving private message", e);
+            throw new SQLException("Failed to retrieve saved private message");
         }
     }
 
-    public List<Message> findRecentByRoom(int roomId, int limit) {
-        String sql = "SELECT id, sender_id, room_id, receiver_id, text, sent_at " +
-                "FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?";
+    public Message findById(int id) throws SQLException {
+        if (db == null) {
+            return null;
+        }
 
 
+
+        String sql = SELECT_WITH_SENDER + "WHERE m.id = ?";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapRow(rs);
+                }
+                return null;
+            }
+        }
+    }
+
+    public List<Message> findLastInRoom(int roomId, int limit) throws SQLException {
+        if (db == null) {
+            return List.of();
+        }
+
+
+
+        String sql = SELECT_WITH_SENDER + "WHERE m.room_id = ? ORDER BY m.id DESC LIMIT ?";
         List<Message> list = new ArrayList<>();
-
-        try (Connection conn = database.getConnection();
-
+        try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, roomId);
             ps.setInt(2, limit);
-
-
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapRow(rs));
                 }
             }
-
             Collections.reverse(list);
             return list;
-
-
-        } catch (SQLException e) {
-            throw new RuntimeException("Error loading room history", e);
         }
     }
 
+    public List<Message> findRecentByRoom(int roomId, int limit) throws SQLException {
+        return findLastInRoom(roomId, limit);
+    }
 
-    public List<Message> findDirectHistory(int userA, int userB, int limit) {
-        String sql = "SELECT id, sender_id, room_id, receiver_id, text, sent_at " +
-                "FROM messages WHERE room_id IS NULL AND (" +
-                "(sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)" +
-                ") ORDER BY id DESC LIMIT ?";
-
-
+    public List<Message> findDirectHistory(int userA, int userB, int limit) throws SQLException {
+        if (db == null) {
+            return List.of();
+        }
+        String sql = SELECT_WITH_SENDER +
+                "WHERE m.room_id IS NULL AND ((m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?)) " +
+                "ORDER BY m.id DESC LIMIT ?";
         List<Message> list = new ArrayList<>();
-        try (Connection conn = database.getConnection();
-
-
+        try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, userA);
             ps.setInt(2, userB);
             ps.setInt(3, userB);
             ps.setInt(4, userA);
             ps.setInt(5, limit);
-
-
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapRow(rs));
                 }
             }
-
-
             Collections.reverse(list);
             return list;
-
-
-        } catch (SQLException e) {
-
-            throw new RuntimeException("Error loading direct message history", e);
         }
     }
 
+    public int count() throws SQLException {
+        if (db == null) {
+            return 0;
+        }
+        String sql = "SELECT COUNT(*) FROM messages";
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
 
     private Message mapRow(ResultSet rs) throws SQLException {
-
         Timestamp ts = rs.getTimestamp("sent_at");
         int roomVal = rs.getInt("room_id");
         Integer roomId = rs.wasNull() ? null : roomVal;
@@ -159,6 +166,7 @@ public class MessageDao {
         return new Message(
                 rs.getInt("id"),
                 rs.getInt("sender_id"),
+                rs.getString("sender_name"),
                 roomId,
                 receiverId,
                 rs.getString("text"),

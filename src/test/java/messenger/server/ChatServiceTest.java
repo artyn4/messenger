@@ -1,203 +1,106 @@
 package messenger.server;
 
-import messenger.db.MessageDao;
-import messenger.db.RoomDao;
-import messenger.db.UserDao;
-import messenger.model.Message;
-import messenger.model.Room;
-import messenger.model.User;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-
-
-import java.io.IOException;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.time.LocalDateTime;
-import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
-
-
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChatServiceTest {
-    private FakeUserDao userDao;
-    private FakeRoomDao roomDao;
-    private FakeMessageDao messageDao;
 
-    private ChatService service;
+    static class FakeRecipient implements Recipient {
+        private final String username;
+        private final String room;
+        private final List<String> received = new ArrayList<>();
 
+        FakeRecipient(String username, String room) {
+            this.username = username;
+            this.room = room;
+        }
 
+        @Override
+        public String getUsername() {
+            return username;
+        }
 
-    @BeforeEach
-    void setUp() {
-        userDao = new FakeUserDao();
-        roomDao = new FakeRoomDao();
-        messageDao = new FakeMessageDao();
-        service = new ChatService(userDao, roomDao, messageDao);
-    }
+        @Override
+        public String getCurrentRoom() {
+            return room;
+        }
 
-
-
-    private Recipient dummyRecipient() {
-        try (ServerSocket ss = new ServerSocket(0)) {
-            Socket clientSide = new Socket("localhost", ss.getLocalPort());
-            Socket serverSide = ss.accept();
-            clientSide.close();
-
-
-            return new Recipient(serverSide);
-
-
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+        @Override
+        public void send(String line) {
+            received.add(line);
         }
     }
+
+
+
 
 
 
     @Test
-    void requiresAuthBeforeRoomActions() {
-        Recipient r = dummyRecipient();
-        assertTrue(service.handleLine(r, "/who").startsWith("err"));
+    void addOnlineDuplicateReturnsFalseAndOnlineUsersReturnsCopySorted() {
+        ChatService service = new ChatService(null, null, null);
+        Recipient r2 = new FakeRecipient("nino", "games");
+        Recipient r1 = new FakeRecipient("gio", "general");
+        Recipient dup = new FakeRecipient("GIO", "general");
+
+        assertTrue(service.addOnline(r2));
+        assertTrue(service.addOnline(r1));
+        assertFalse(service.addOnline(dup));
+        assertTrue(service.isOnline("gio"));
+
+        List<String> list = service.onlineUsers();
+        assertEquals(List.of("gio (general)", "nino (games)"), list);
+
+        list.clear();
+        assertEquals(2, service.onlineUsers().size());
     }
+
+
+
+
 
 
 
     @Test
-    void registerLoginJoinAndSendMessage() {
-        Recipient r = dummyRecipient();
-        assertTrue(service.handleLine(r, "/register person2 pass123").startsWith("ok"));
-        assertTrue(service.handleLine(r, "/login person2 pass123").startsWith("ok"));
-        assertTrue(service.handleLine(r, "/join java").startsWith("ok"));
+    void broadcastSkipsExceptUsernameAndOnlyTargetsRoom() {
+        ChatService service = new ChatService(null, null, null);
+        FakeRecipient luka = new FakeRecipient("luka", "general");
+        FakeRecipient gio = new FakeRecipient("gio", "general");
+        FakeRecipient nino = new FakeRecipient("nino", "games");
 
-        assertEquals("ok Sent", service.handleLine(r, "hi room"));
-
-        assertEquals(1, messageDao.saved.size());
-    }
-
-
-    static class FakeUserDao extends UserDao {
-        private final AtomicInteger seq = new AtomicInteger(1);
-        private final Map<String, User> byName = new HashMap<>();
-        private final Map<Integer, User> byId = new HashMap<>();
-
-
-        FakeUserDao() {
-            super(null);
-        }
-
-
-
-        @Override
-        public User create(String username, String passwordHash) {
-            User u = new User(seq.getAndIncrement(), username, passwordHash, LocalDateTime.now());
-            byName.put(username.toLowerCase(Locale.ROOT), u);
-            byId.put(u.getId(), u);
-            return u;
-        }
-
-
-
-        @Override
-        public Optional<User> findByUsername(String username) {
-            return Optional.ofNullable(byName.get(username.toLowerCase(Locale.ROOT)));
-        }
+        service.addOnline(luka);
+        service.addOnline(gio);
+        service.addOnline(nino);
 
 
 
 
-        @Override
-        public Optional<User> findById(int id) {
-            return Optional.ofNullable(byId.get(id));
-        }
+
+
+        service.broadcastToRoom("general", "INFO luka joined general", "luka");
+
+        assertTrue(luka.received.isEmpty());
+        assertEquals(List.of("INFO luka joined general"), gio.received);
+        assertTrue(nino.received.isEmpty());
+        assertEquals(2, service.countInRoom("general"));
     }
 
 
 
-    static class FakeRoomDao extends RoomDao {
-        private final AtomicInteger seq = new AtomicInteger(1);
-        private final Map<String, Room> byName = new LinkedHashMap<>();
-
-        FakeRoomDao() {
-            super(null);
-            byName.put("general", new Room(seq.getAndIncrement(), "general", LocalDateTime.now()));
-        }
 
 
+    @Test
+    void sendPrivateReturnsFalseWhenOffline() {
+        ChatService service = new ChatService(null, null, null);
+        assertFalse(service.sendPrivate("nino", "PRIVATE [14:07] luka: hi"));
 
-        @Override
-        public Room createIfAbsent(String name) {
-            return byName.computeIfAbsent(name, n -> new Room(seq.getAndIncrement(), n, LocalDateTime.now()));
-        }
-
-
-
-        @Override
-        public Optional<Room> findByName(String name) {
-            return Optional.ofNullable(byName.get(name));
-        }
-
-
-
-        @Override
-        public List<Room> findAll() {
-            return new ArrayList<>(byName.values());
-        }
-    }
-
-
-
-    static class FakeMessageDao extends MessageDao {
-        private final AtomicInteger seq = new AtomicInteger(1);
-        private final List<Message> saved = new ArrayList<>();
-
-        FakeMessageDao() {
-            super(null);
-        }
-
-
-
-        @Override
-        public Message saveRoomMessage(int senderId, int roomId, String text) {
-            Message m = new Message(seq.getAndIncrement(), senderId, roomId, null, text, LocalDateTime.now());
-            saved.add(m);
-            return m;
-        }
-
-
-
-        @Override
-        public Message savePrivateMessage(int senderId, int receiverId, String text) {
-            Message m = new Message(seq.getAndIncrement(), senderId, null, receiverId, text, LocalDateTime.now());
-            saved.add(m);
-            return m;
-        }
-
-
-
-
-        @Override
-        public List<Message> findRecentByRoom(int roomId, int limit) {
-            return saved.stream()
-                    .filter(m -> Objects.equals(m.getRoomId(), roomId))
-                    .limit(limit)
-                    .toList();
-        }
-
-
-
-        @Override
-        public List<Message> findDirectHistory(int userA, int userB, int limit) {
-            return saved.stream()
-                    .filter(m -> m.getRoomId() == null)
-                    .limit(limit)
-                    .toList();
-
-
-
-        }
+        FakeRecipient nino = new FakeRecipient("nino", "general");
+        service.addOnline(nino);
+        assertTrue(service.sendPrivate("nino", "PRIVATE [14:07] luka: hi"));
+        assertEquals(List.of("PRIVATE [14:07] luka: hi"), nino.received);
     }
 }

@@ -3,56 +3,78 @@ package messenger.db;
 import messenger.model.Message;
 import messenger.model.Room;
 import messenger.model.User;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-
-
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.List;
-import java.util.UUID;
-
-
 
 import static org.junit.jupiter.api.Assertions.*;
 
-
-
 class MessageDaoTest {
-    private static UserDao userDao;
-    private static RoomDao roomDao;
-    private static MessageDao messageDao;
-
-    @BeforeAll
-    static void setup() {
-        Database db = new Database(
-                "jdbc:mysql://localhost:3306/messenger_test?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true",
-                System.getProperty("db.user", "root"),
-                System.getProperty("db.password", "admin4444")
-        );
+    private UserDao userDao;
+    private RoomDao roomDao;
+    private MessageDao messageDao;
 
 
+
+
+
+
+
+    @BeforeEach
+    void setUp() throws Exception {
+        Database db = UserDaoTest.testDb();
         userDao = new UserDao(db);
         roomDao = new RoomDao(db);
         messageDao = new MessageDao(db);
+        try (Connection conn = db.getConnection(); Statement st = conn.createStatement()) {
+            st.execute("DELETE FROM messages");
+            st.execute("DELETE FROM users");
+            st.execute("DELETE FROM rooms WHERE name <> 'general'");
+        }
     }
 
 
+
+
+
+
     @Test
-    void saveAndLoadRoomAndPrivateMessages() {
-        String u1Name = "m1_" + UUID.randomUUID().toString().substring(0, 6);
-        String u2Name = "m2_" + UUID.randomUUID().toString().substring(0, 6);
-        User u1 = userDao.create(u1Name, "pw");
-        User u2 = userDao.create(u2Name, "pw");
-        Room general = roomDao.createIfAbsent("general");
+    void saveMessagesAndFindLastInRoomOldestFirst() throws Exception {
+        User luka = userDao.register("luka", "1234");
+        User nino = userDao.register("nino", "1234");
+        Room general = roomDao.findOrCreate("general");
+        Room games = roomDao.findOrCreate("games");
 
-        messageDao.saveRoomMessage(u1.getId(), general.getId(), "hello room");
-        messageDao.savePrivateMessage(u1.getId(), u2.getId(), "hello pm");
+        for (int i = 1; i <= 25; i++) {
+            messageDao.saveRoomMessage(luka.getId(), general.getId(), "msg-" + i);
+        }
 
-        List<Message> roomMsgs = messageDao.findRecentByRoom(general.getId(), 10);
-        assertFalse(roomMsgs.isEmpty());
 
-        List<Message> pmMsgs = messageDao.findDirectHistory(u1.getId(), u2.getId(), 10);
-        assertEquals(1, pmMsgs.size());
-        assertEquals("hello pm", pmMsgs.get(0).getText());
+
+
+        messageDao.saveRoomMessage(nino.getId(), games.getId(), "games-msg");
+        Message pm = messageDao.savePrivateMessage(luka.getId(), nino.getId(), "secret-pm");
+
+
+
+
+
+        assertTrue(pm.getId() > 0);
+        assertEquals("luka", pm.getSenderName());
+        assertNotNull(pm.getSentAt());
+
+
+
+
+
+        List<Message> last20 = messageDao.findLastInRoom(general.getId(), 20);
+        assertEquals(20, last20.size());
+        assertEquals("msg-6", last20.get(0).getText());
+        assertEquals("msg-25", last20.get(19).getText());
+        assertEquals("luka", last20.get(0).getSenderName());
+        assertEquals(27, messageDao.count());
     }
 }

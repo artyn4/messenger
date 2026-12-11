@@ -38,15 +38,11 @@ public class Database {
     }
 
     private static Properties loadProperties() {
-
         Properties props = new Properties();
-
         try (FileInputStream in = new FileInputStream("db.properties")) {
             props.load(in);
-
         } catch (IOException ignored) {
         }
-
         return props;
     }
 }
